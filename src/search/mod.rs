@@ -2067,6 +2067,24 @@ pub fn suggest(
     typed: &TypedPlaces<'_>,
 ) -> Result<Vec<TextSearchHit>> {
     let hits = suggest_typed(addresses, places, options, typed)?;
+    if let Some(street) = street_spelled_out(&options.query) {
+        let spelled = TextAutocompleteOptions {
+            query: street,
+            ..options.clone()
+        };
+        let spelled_places = addresses.typed_places(&spelled.query, &spelled.countries)?;
+        let mut spelled_hits = suggest_typed(addresses, places, &spelled, &spelled_places)?;
+        if !spelled_hits.is_empty() {
+            for hit in &mut spelled_hits {
+                hit.highlights = typed_highlights(&options.query, &hit.record.label);
+            }
+            for hit in hits {
+                push_new_record(&mut spelled_hits, hit);
+            }
+            spelled_hits.truncate(effective_autocomplete_limit(options.limit));
+            return Ok(spelled_hits);
+        }
+    }
     if !hits.is_empty() || options.query.ends_with(char::is_whitespace) {
         return Ok(hits);
     }
@@ -2432,6 +2450,23 @@ pub(crate) fn name_starts_as(name: &str, words: &[String], typos: bool) -> bool 
                         && (typo_distance(typed, word).is_some()
                             || typo_distance(typed, &cut).is_some()))
             })
+}
+
+fn street_spelled_out(query: &str) -> Option<String> {
+    let key = search_key(query)?;
+    let expanded = expand_address_abbreviations(&key);
+    let mut words = expanded.split_whitespace().collect::<Vec<_>>();
+    if words.len() < 2
+        || !is_street_type(words[words.len() - 1])
+        || words.iter().any(|word| is_numeric_token(word))
+    {
+        return None;
+    }
+    if let Some(direction) = direction_word(words[0]) {
+        words[0] = direction;
+    }
+    let spelled = words.join(" ");
+    (spelled != key).then_some(spelled)
 }
 
 pub(crate) fn autocomplete_tokens(query: &str) -> Vec<String> {
@@ -3178,6 +3213,22 @@ mod tests {
                 "{query}"
             );
         }
+    }
+
+    #[test]
+    fn a_street_query_is_also_read_spelled_out() {
+        assert_eq!(
+            street_spelled_out("NW Market St").as_deref(),
+            Some("northwest market street")
+        );
+        assert_eq!(
+            street_spelled_out("first ave").as_deref(),
+            Some("1st avenue")
+        );
+        assert_eq!(street_spelled_out("nw market"), None);
+        assert_eq!(street_spelled_out("10 king st"), None);
+        assert_eq!(street_spelled_out("st louis"), None);
+        assert_eq!(street_spelled_out("northwest market street"), None);
     }
 
     #[test]

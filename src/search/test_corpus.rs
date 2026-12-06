@@ -1275,6 +1275,15 @@ fn write_autocomplete(writer: &mut PackFixture) {
     );
     distant.geometry = point_geometry(-75.7, 45.4);
     writer.add(&distant.into(), None).expect("distant address");
+
+    let market = street_at("osm:way:20001", "Northwest Market Street", [-140.0, 60.0]);
+    writer.add(&market.into(), None).expect("street");
+    writer
+        .add(
+            &poi(20002, "NW Market St Deli", cafe, [-140.0, 60.0]).into(),
+            None,
+        )
+        .expect("poi");
 }
 
 pub(super) fn assert_labels_once(hits: &[TextSearchHit]) {

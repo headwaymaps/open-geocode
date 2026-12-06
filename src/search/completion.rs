@@ -2513,4 +2513,22 @@ mod tests {
             .is_none()
         );
     }
+
+    #[test]
+    fn an_abbreviated_street_finds_it_spelled_out_and_as_written() {
+        let searcher = TextSearcher::open(&*AUTOCOMPLETE).expect("searcher");
+        let options = TextAutocompleteOptions {
+            focus: Some([-140.0, 60.0]),
+            ..TextAutocompleteOptions::new("nw market st", 5)
+        };
+
+        let found = suggest_text(&searcher, &searcher.places(), &options).expect("suggest");
+        let ids = found
+            .iter()
+            .map(|hit| hit.record.id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(ids[0], "osm:way:20001");
+        assert!(ids.contains(&"osm:node:20002"), "{ids:?}");
+        assert!(!found[0].highlights.is_empty());
+    }
 }
