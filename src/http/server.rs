@@ -44,7 +44,7 @@ use crate::{
         AddressGeocodeOptions, BIAS_RADIUS_M, BoundingBox, DEFAULT_SEARCH_LIMIT,
         TextAutocompleteOptions, TextSearchHit, TextSearchOptions, TextSearcher, TypedPlaces,
         autocomplete_tokens, category_typo, effective_autocomplete_limit, effective_limit,
-        name_starts_as, suggest, typed_highlights,
+        name_holds_as, name_starts_as, suggest, typed_highlights,
     },
     util::geo::haversine_m,
     util::{fold::search_key, hilbert::hilbert_key},
@@ -1337,7 +1337,18 @@ fn nearest_of_category(
             && named
                 .iter()
                 .any(|hit| near(hit) && name_starts_as(&hit.record.name, &tokens, false)));
-    if named_near && !request.whole {
+    let named_in_full = match &request.place {
+        Some(words)
+            if named
+                .iter()
+                .any(|hit| name_holds_as(&hit.record.name, &tokens)) =>
+        {
+            let towns_only = true;
+            place_named(state, options, words, towns_only, typed_places)?.is_none()
+        }
+        _ => false,
+    };
+    if (named_near && !request.whole) || named_in_full {
         return Ok((named, 0));
     }
     let focus = match &request.place {
@@ -2187,6 +2198,14 @@ pub(crate) mod router_tests {
         write_lined(&mut writer, &canada);
         write_matched(&mut writer, &canada);
         write_named_pois(&mut writer);
+        for (id, name, at) in [
+            (708, "Glassworks", [-79.5, 45.5]),
+            (709, "Friends of the Museum Seaview", [-70.0, 45.5]),
+        ] {
+            writer
+                .add(&poi(id, name, "tourism:museum", at).into(), None)
+                .expect("museum");
+        }
         writer
             .add(
                 &poi(1701, "Kistler House", "building:house", [-79.0, 53.0]).into(),
@@ -2314,6 +2333,36 @@ pub(crate) mod router_tests {
                 -79.2,
                 250,
             ),
+            (
+                705,
+                "MoPOP: Museum of Pop Culture",
+                "",
+                "tourism:museum",
+                "Fifth Avenue",
+                "Fairview",
+                -79.25,
+                10,
+            ),
+            (
+                706,
+                "Glass Museum",
+                "",
+                "tourism:museum",
+                "Park Street",
+                "Lakeside",
+                -79.2,
+                250,
+            ),
+            (
+                707,
+                "House of Pop Culture",
+                "",
+                "shop:music",
+                "Park Street",
+                "Lakeside",
+                -79.2,
+                10,
+            ),
         ] {
             writer
                 .add(
@@ -2351,6 +2400,7 @@ pub(crate) mod router_tests {
                 ("Juniper Coffee, Bridge St", "osm:node:703"),
                 ("Juniper Coffee Bridge St", "osm:node:703"),
                 ("Juniper Coffee, Bridge St, Fairview", "osm:node:703"),
+                ("museum of pop culture", "osm:node:705"),
             ] {
                 let params = serde_urlencoded::to_string([
                     ("q", query),
@@ -2365,6 +2415,23 @@ pub(crate) mod router_tests {
                 );
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_name_holding_a_kind_and_a_town_keeps_the_kind_in_that_town() {
+        let (_dir, router) = features_router("kind-in-town");
+        let answer = get_ok(
+            &router,
+            "/autocomplete?q=museum%20seaview&focus=-79.5,45.5&limit=5",
+        )
+        .await;
+        let ids = answer["features"]
+            .as_array()
+            .expect("features")
+            .iter()
+            .map(|feature| feature["properties"]["id"].as_str().expect("id"))
+            .collect::<Vec<_>>();
+        assert!(ids.contains(&"osm:node:708"), "{ids:?}");
     }
 
     #[tokio::test]
