@@ -4199,6 +4199,14 @@ pub(crate) fn name_starts_as(name: &str, words: &[String], typos: bool) -> bool 
             })
 }
 
+pub(crate) fn name_holds_as(name: &str, words: &[String]) -> bool {
+    let Some(name) = name_words(name) else {
+        return false;
+    };
+    let name = name.split_whitespace().collect::<Vec<_>>();
+    (0..name.len()).any(|from| name_starts_as(&name[from..].join(" "), words, false))
+}
+
 fn street_spelled_out(query: &str) -> Option<String> {
     let key = search_key(query)?;
     let expanded = expand_address_abbreviations(&key);
@@ -4477,6 +4485,16 @@ mod tests {
     use super::*;
     use crate::pack::fixture::PackFixture;
     use crate::test_support::TempDir;
+
+    #[test]
+    fn a_name_holds_what_was_typed_from_any_of_its_words() {
+        let typed = |query: &str| super::autocomplete_tokens(query);
+        let name = "MoPOP: Museum of Pop Culture";
+        assert!(super::name_holds_as(name, &typed("museum of pop culture")));
+        assert!(super::name_holds_as(name, &typed("museum of po")));
+        assert!(!super::name_holds_as(name, &typed("pop museum")));
+        assert!(!super::name_holds_as(name, &typed("museum of art")));
+    }
 
     #[test]
     fn a_street_query_is_also_read_spelled_out() {

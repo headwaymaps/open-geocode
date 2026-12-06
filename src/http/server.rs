@@ -43,7 +43,7 @@ use crate::{
         AddressGeocodeOptions, BIAS_RADIUS_M, BoundingBox, DEFAULT_SEARCH_LIMIT,
         TextAutocompleteOptions, TextSearchHit, TextSearchOptions, TextSearcher,
         autocomplete_tokens, category_typo, effective_autocomplete_limit, effective_limit,
-        name_starts_as, suggest, typed_highlights,
+        name_holds_as, name_starts_as, suggest, typed_highlights,
     },
     stop::{self, CancelOnDrop, Stop},
     util::geo::haversine_m,
@@ -1200,7 +1200,11 @@ fn nearest_of_category(
             && named
                 .iter()
                 .any(|hit| near(hit) && name_starts_as(&hit.record.name, &tokens, false)));
-    if named_near {
+    let named_in_full = request.place.is_some()
+        && named
+            .iter()
+            .any(|hit| name_holds_as(&hit.record.name, &tokens));
+    if named_near || named_in_full {
         return Ok(named);
     }
     let focus = match &request.place {
@@ -2112,6 +2116,36 @@ pub(crate) mod router_tests {
                 -79.2,
                 250,
             ),
+            (
+                705,
+                "MoPOP: Museum of Pop Culture",
+                "",
+                "tourism:museum",
+                "Fifth Avenue",
+                "Fairview",
+                -79.25,
+                10,
+            ),
+            (
+                706,
+                "Glass Museum",
+                "",
+                "tourism:museum",
+                "Park Street",
+                "Lakeside",
+                -79.2,
+                250,
+            ),
+            (
+                707,
+                "House of Pop Culture",
+                "",
+                "shop:music",
+                "Park Street",
+                "Lakeside",
+                -79.2,
+                10,
+            ),
         ] {
             writer
                 .add(
@@ -2149,6 +2183,7 @@ pub(crate) mod router_tests {
                 ("Juniper Coffee, Bridge St", "osm:node:703"),
                 ("Juniper Coffee Bridge St", "osm:node:703"),
                 ("Juniper Coffee, Bridge St, Fairview", "osm:node:703"),
+                ("museum of pop culture", "osm:node:705"),
             ] {
                 let params = serde_urlencoded::to_string([
                     ("q", query),
