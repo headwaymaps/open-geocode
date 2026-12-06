@@ -6449,13 +6449,13 @@ mod tests {
             ("spatial/*", 4),
             ("streets/*", 2),
             ("subdivision_codes", 1),
-            ("text/*", 16),
+            ("text/*", 17),
             ("text_context/*", 1),
         ]
         .map(|(name, version)| (name.to_string(), version));
         assert_eq!(
             (crate::pack::PACK_SCHEMA_VERSION, formats),
-            (13, expected.to_vec())
+            (14, expected.to_vec())
         );
     }
 
