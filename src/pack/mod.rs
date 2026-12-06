@@ -56,7 +56,7 @@ pub const AUDIT_DIR: &str = "audit";
 pub const REJECTIONS_FILE: &str = "rejections.jsonl";
 pub const BUILD_REPORT_FILE: &str = "build-report.json";
 pub const MIN_PACK_SCHEMA_VERSION: u32 = PACK_SCHEMA_VERSION;
-pub const PACK_SCHEMA_VERSION: u32 = 13;
+pub const PACK_SCHEMA_VERSION: u32 = 14;
 
 pub(crate) const OVERTURE_NOTICES_SECTION: &str = "overture/notices";
 const MANIFEST_SECTION: &str = "manifest";

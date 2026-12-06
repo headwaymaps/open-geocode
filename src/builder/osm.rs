@@ -7007,7 +7007,7 @@ mod tests {
         .map(|(name, version)| (name.to_string(), version));
         assert_eq!(
             (crate::pack::PACK_SCHEMA_VERSION, formats),
-            (13, expected.to_vec())
+            (14, expected.to_vec())
         );
     }
 

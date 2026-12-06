@@ -63,6 +63,7 @@ pub(crate) fn search_spans(value: &str) -> Vec<Span> {
                 .any(|character| character != char::REPLACEMENT_CHARACTER)
         }));
     };
+    let possessive = value.chars().collect::<Vec<_>>();
     let mut characters = value.char_indices().peekable();
     let mut at = 0;
     while let Some((from, first)) = characters.next() {
@@ -85,6 +86,9 @@ pub(crate) fn search_spans(value: &str) -> Vec<Span> {
             span.key.push_str(folded);
             span.ends.extend(folded.chars().map(|_| at));
         };
+        if is_possessive_apostrophe(&possessive, start) {
+            continue;
+        }
         if first.is_ascii() && to == from + 1 {
             if first.is_ascii_alphanumeric() {
                 add(
@@ -121,6 +125,43 @@ fn join(value: &str, key: Key) -> Option<String> {
 }
 
 fn split(value: &str, key: Key, piece: impl FnMut(Piece<'_>)) {
+    if key == Key::Search && value.contains(is_apostrophe) {
+        split_words(&without_possessive_apostrophes(value), key, piece);
+    } else {
+        split_words(value, key, piece);
+    }
+}
+
+fn is_apostrophe(character: char) -> bool {
+    matches!(character, '\'' | '\u{2019}' | '\u{02BC}')
+}
+
+fn without_possessive_apostrophes(value: &str) -> String {
+    let characters = value.chars().collect::<Vec<_>>();
+    characters
+        .iter()
+        .enumerate()
+        .filter(|&(at, _)| !is_possessive_apostrophe(&characters, at))
+        .map(|(_, character)| character)
+        .collect()
+}
+
+fn is_possessive_apostrophe(characters: &[char], at: usize) -> bool {
+    is_apostrophe(characters[at])
+        && characters[..at]
+            .iter()
+            .rev()
+            .find(|&&before| !is_mark(before))
+            .is_some_and(|before| before.is_alphanumeric())
+        && characters
+            .get(at + 1)
+            .is_some_and(|after| after.eq_ignore_ascii_case(&'s'))
+        && characters
+            .get(at + 2)
+            .is_none_or(|after| !after.is_alphanumeric())
+}
+
+fn split_words(value: &str, key: Key, piece: impl FnMut(Piece<'_>)) {
     if value.is_ascii() {
         split_ascii(value, piece);
     } else {
@@ -237,6 +278,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_possessive_apostrophe_is_dropped_from_its_search_key() {
+        for name in ["Children's Hospital", "Children\u{2019}s Hospital"] {
+            assert_eq!(search_key(name).as_deref(), Some("childrens hospital"));
+            assert_eq!(
+                search_spans(name)
+                    .into_iter()
+                    .map(|span| span.key)
+                    .collect::<Vec<_>>(),
+                ["childrens", "hospital"]
+            );
+        }
+        assert_eq!(search_key("rock 'n' roll").as_deref(), Some("rock n roll"));
+        assert_eq!(
+            search_key("Rue de l'Église").as_deref(),
+            Some("rue de l eglise")
+        );
+        assert_eq!(search_key("O'Brien's").as_deref(), Some("o briens"));
+        assert_eq!(
+            search_key("Cafe\u{301}'s").as_deref(),
+            search_key("Café's").as_deref()
+        );
+        assert_eq!(exact_key("Children's").as_deref(), Some("children s"));
+    }
+
+    #[test]
     fn a_replacement_character_stays_in_its_word_and_alone_is_a_gap() {
         assert_eq!(
             search_key("Ch\u{fffd}teauneuf de Gadagne").as_deref(),
@@ -296,6 +362,7 @@ mod tests {
             "東京都 渋谷",
             "ʻokina hawaiʻi",
             " \u{301}x",
+            "Cafe\u{301}'s",
         ] {
             let keys = search_spans(value)
                 .into_iter()
