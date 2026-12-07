@@ -1297,6 +1297,47 @@ fn write_autocomplete(writer: &mut PackFixture) {
 
     let interstate = street_at("osm:way:22001", "I 5", [-142.0, 62.0]);
     writer.add(&interstate.into(), None).expect("street");
+
+    for at in 0..12 {
+        let shop = poi(
+            23010 + at,
+            &format!("South Lake Union Shop {at}"),
+            "shop:convenience",
+            [-142.997, 63.012],
+        );
+        writer.add(&shop.into(), None).expect("shop");
+    }
+    writer
+        .add(
+            &poi(23001, "Lake Union", "natural:water", [-143.017, 63.041]).into(),
+            None,
+        )
+        .expect("lake");
+
+    for (object_id, name) in [
+        (24001, "Lake Washington Rowing Club"),
+        (24002, "Lake Washington Physical Therapy"),
+    ] {
+        let club = poi(object_id, name, "leisure:sports_centre", [-144.001, 64.001]);
+        writer.add(&club.into(), None).expect("club");
+    }
+    writer
+        .add(
+            &poi(24003, "Lake Washington", "natural:water", [-143.85, 64.02]).into(),
+            None,
+        )
+        .expect("lake");
+
+    writer
+        .add(
+            &poi(25001, "Seattle Coffee Shop", cafe, [-145.0, 65.0]).into(),
+            None,
+        )
+        .expect("near");
+    let mut far = poi(25002, "Coffee", cafe, [-145.05, 65.0]);
+    far.address =
+        Some(address_record("osm:node:0", "1", "Seattle Coffee Road", None, None).address);
+    writer.add(&far.into(), None).expect("far");
 }
 
 pub(super) fn assert_labels_once(hits: &[TextSearchHit]) {

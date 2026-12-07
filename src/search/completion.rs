@@ -1336,6 +1336,10 @@ impl Autocomplete<'_> {
                 )
             }),
             regional: true,
+            named_words: words
+                .iter()
+                .map(|word| Term::from_field_text(self.documents.queries.fields.name_text, word))
+                .collect(),
             ..Ranking::default()
         };
         let mut hits =
@@ -1899,6 +1903,27 @@ mod tests {
         assert_eq!(
             hit_ids(&mix("rest", addresses, places, 0, false, false)),
             ["osm:node:2", "osm:way:1", "osm:node:3", "osm:node:4"]
+        );
+    }
+
+    #[test]
+    fn a_near_street_named_as_typed_comes_before_places_that_start_with_it() {
+        let hit = |id: &str, layer: &str, name: &str, focus_band: u8| TextSearchHit {
+            signals: Signals {
+                focus_band,
+                ..Signals::default()
+            },
+            ..suggestion(id, layer, name)
+        };
+        let addresses = vec![
+            hit("osm:way:1", "street", "I 90", 2),
+            hit("osm:way:2", "street", "I 90 Trail", 2),
+            hit("osm:way:3", "street", "I 90", 9),
+        ];
+        let places = vec![hit("osm:node:4", "poi", "I-90 & Richards Rd", 2)];
+        assert_eq!(
+            hit_ids(&mix("i 90", addresses, places, 0, true, false)),
+            ["osm:way:1", "osm:node:4", "osm:way:2", "osm:way:3"]
         );
     }
 
@@ -2558,5 +2583,53 @@ mod tests {
                 "{query}"
             );
         }
+    }
+
+    #[test]
+    fn a_place_named_as_typed_leads_past_nearer_places_that_only_contain_it() {
+        let searcher = TextSearcher::open(&*AUTOCOMPLETE).expect("searcher");
+        let options = TextAutocompleteOptions {
+            focus: Some([-143.0, 63.0]),
+            ..TextAutocompleteOptions::new("lake union", 5)
+        };
+
+        let found = suggest_text(&searcher, &searcher.places(), &options).expect("suggest");
+        assert_eq!(found[0].record.id, "osm:node:23001");
+    }
+
+    #[test]
+    fn a_place_named_as_typed_leads_nearer_places_whose_names_run_on() {
+        let searcher = TextSearcher::open(&*AUTOCOMPLETE).expect("searcher");
+        let first = |query: &str, focus| {
+            let options = TextAutocompleteOptions {
+                focus: Some(focus),
+                ..TextAutocompleteOptions::new(query, 5)
+            };
+            let hits = suggest_text(&searcher, &searcher.places(), &options).expect("suggest");
+            crate::search::rank_places(
+                &searcher,
+                &options,
+                hits,
+                &crate::search::Caller::default(),
+                false,
+            )
+            .expect("ranked")[0]
+                .record
+                .id
+                .clone()
+        };
+
+        assert_eq!(first("lake washington", [-144.0, 64.0]), "osm:node:24003");
+
+        let options = TextAutocompleteOptions {
+            focus: Some([-145.0, 65.0]),
+            ..TextAutocompleteOptions::new("seattle coffee", 5)
+        };
+        let places = searcher
+            .places()
+            .completion(&Request::new(searcher.budget))
+            .autocomplete_as(&options, Completion::InOrder)
+            .expect("places");
+        assert_eq!(places[0].record.id, "osm:node:25001");
     }
 }

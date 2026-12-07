@@ -116,6 +116,19 @@ struct Ranked {
     yields: bool,
 }
 
+impl Ranked {
+    fn named_as_typed(&self) -> bool {
+        self.own_whole
+            && self.tier > Tier::Out
+            && !self
+                .hit
+                .record
+                .category
+                .as_deref()
+                .is_some_and(is_branch_category)
+    }
+}
+
 pub(crate) fn rank(
     searcher: &TextSearcher,
     options: &TextAutocompleteOptions,
@@ -409,9 +422,12 @@ pub(crate) fn rank(
             entries.into_iter().partition(|entry| entry.fame.is_some());
         let (strong, weak): (Vec<_>, Vec<_>) = famed.into_iter().partition(|entry| entry.strong);
         let (weak_local, weak): (Vec<_>, Vec<_>) = weak.into_iter().partition(|entry| entry.local);
+        let (named_as_typed, legacy): (Vec<_>, Vec<_>) =
+            legacy.into_iter().partition(Ranked::named_as_typed);
         let (local, legacy): (Vec<_>, Vec<_>) = legacy.into_iter().partition(|entry| entry.local);
         out.extend(fame_ordered(strong));
         out.extend(fame_ordered(weak_local));
+        out.extend(named_as_typed);
         out.extend(local);
         out.extend(fame_ordered(weak));
         out.extend(legacy);

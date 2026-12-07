@@ -560,6 +560,7 @@ pub(super) struct RankKey {
     pub(super) postcode_agreement: u8,
     pub(super) stated: bool,
     named_place: bool,
+    named_as_typed: bool,
     near: u8,
     pub(super) text_score: Score,
     pub(super) name_words: u8,
@@ -577,6 +578,7 @@ impl RankKey {
             postcode_agreement: 0,
             stated: true,
             named_place: false,
+            named_as_typed: false,
             near: 0,
             text_score,
             name_words: u8::MAX,
@@ -594,6 +596,7 @@ impl RankKey {
             self.postcode_agreement,
             self.stated,
             self.named_place,
+            self.named_as_typed,
             self.near,
             self.text_score,
         )
@@ -603,6 +606,7 @@ impl RankKey {
                 other.postcode_agreement,
                 other.stated,
                 other.named_place,
+                other.named_as_typed,
                 other.near,
                 other.text_score,
             ))
@@ -750,6 +754,7 @@ pub(super) struct SegmentRankKeys {
     fame_first: bool,
     typed_words: u8,
     whole_last: Option<SegmentPostings>,
+    named_words: Option<Vec<SegmentPostings>>,
     house_number: Column<u64>,
     interpolation_start: Column<u64>,
     name_words: Column<u64>,
@@ -909,12 +914,19 @@ impl RankKeys<'_> {
             near_first: self.ranking.near_first,
             fame_first: self.ranking.fame_first,
             typed_words: self.ranking.typed_words,
-            whole_last: match &self.ranking.whole_last {
-                Some(term) if self.ranking.near_first => segment
-                    .inverted_index(term.field())?
-                    .read_postings(term, IndexRecordOption::Basic)?,
-                _ => None,
-            },
+            whole_last: postings(
+                segment,
+                self.ranking
+                    .whole_last
+                    .as_ref()
+                    .filter(|_| self.ranking.near_first),
+            )?,
+            named_words: self
+                .ranking
+                .named_words
+                .iter()
+                .map(|term| postings(segment, Some(term)))
+                .collect::<tantivy::Result<Option<Vec<_>>>>()?,
             house_number: columns.house_number.clone(),
             interpolation_start: columns.interpolation_start.clone(),
             name_words: columns.name_words.clone(),
@@ -924,6 +936,32 @@ impl RankKeys<'_> {
             focus: SegmentFocus::of(self.ranking.focus, columns),
         })
     }
+}
+
+fn postings(
+    segment: &SegmentReader,
+    term: Option<&tantivy::Term>,
+) -> tantivy::Result<Option<SegmentPostings>> {
+    match term {
+        Some(term) => Ok(segment
+            .inverted_index(term.field())?
+            .read_postings(term, IndexRecordOption::Basic)?),
+        None => Ok(None),
+    }
+}
+
+fn holds(postings: &mut Option<SegmentPostings>, doc: DocId) -> bool {
+    postings.as_mut().is_some_and(|postings| has(postings, doc))
+}
+
+fn holds_all(postings: &mut Option<Vec<SegmentPostings>>, doc: DocId) -> bool {
+    postings.as_mut().is_some_and(|postings| {
+        !postings.is_empty() && postings.iter_mut().all(|postings| has(postings, doc))
+    })
+}
+
+fn has(postings: &mut SegmentPostings, doc: DocId) -> bool {
+    postings.doc() <= doc && postings.seek(doc) == doc
 }
 
 impl SegmentRankKeys {
@@ -956,11 +994,10 @@ impl SegmentRankKeys {
             }
         }
         if self.near_first {
-            let mut whole = || {
-                self.whole_last
-                    .as_mut()
-                    .is_some_and(|postings| postings.doc() <= doc && postings.seek(doc) == doc)
-            };
+            key.named_as_typed = self.typed_words > 1
+                && key.name_words <= self.typed_words
+                && holds_all(&mut self.named_words, doc);
+            let mut whole = || holds(&mut self.whole_last, doc);
             key.named_place = key.place_rank != u8::MAX
                 && key.name_words <= self.typed_words
                 && (key.near > 0 || (known_abroad(key.prominence) && whole()));
