@@ -23,9 +23,9 @@
   },
   "id-tagging-schema-words": {
     "version": "7.3.0",
-    "fetched": "2026-11-14T05:20:54Z",
+    "fetched": "2026-12-07T20:35:47Z",
     "snapshot": "upstream/id-tagging-schema-words.json",
-    "sha256": "13743de8709fe65032c097064cd1146e341e46ece3f82632f5cc4c5a3605bcc7"
+    "sha256": "db7e7358e02cbe17cd7dd581738248bd5427f96962e2e9ecb0dd19338fe24f3f"
   },
   "openaddresses": {
     "api": "https://batch.openaddresses.io/api/data",
