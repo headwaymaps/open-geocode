@@ -419,7 +419,7 @@ impl Autocomplete<'_> {
         let Some(query_text) = search_key(options.query.trim()) else {
             return Ok(Vec::new());
         };
-        if typed_width(&query_text) < MIN_AUTOCOMPLETE_QUERY_CHARS {
+        if autocomplete_width(&query_text) < MIN_AUTOCOMPLETE_QUERY_CHARS {
             return Ok(Vec::new());
         }
 
@@ -1271,5 +1271,22 @@ mod tests {
 
         let found = suggest(&searcher, &searcher.places(), &options).expect("suggest");
         assert_eq!(found[0].record.id, "osm:way:21001");
+    }
+    #[test]
+    fn a_short_road_number_completes_with_or_without_its_hyphen() {
+        let searcher = TextSearcher::open(&*AUTOCOMPLETE).expect("searcher");
+        for query in ["i 5", "i-5"] {
+            let options = TextAutocompleteOptions {
+                focus: Some([-142.0, 62.0]),
+                ..TextAutocompleteOptions::new(query, 5)
+            };
+
+            let found = suggest(&searcher, &searcher.places(), &options).expect("suggest");
+            assert_eq!(
+                found.first().map(|hit| hit.record.id.as_str()),
+                Some("osm:way:22001"),
+                "{query}"
+            );
+        }
     }
 }
