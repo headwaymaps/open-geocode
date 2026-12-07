@@ -1294,6 +1294,9 @@ fn write_autocomplete(writer: &mut PackFixture) {
             .add(&street_at(id, name, at).into(), None)
             .expect("street");
     }
+
+    let interstate = street_at("osm:way:22001", "I 5", [-142.0, 62.0]);
+    writer.add(&interstate.into(), None).expect("street");
 }
 
 pub(super) fn assert_labels_once(hits: &[TextSearchHit]) {

@@ -2486,6 +2486,10 @@ pub(crate) fn typed_highlights(query: &str, label: &str) -> Vec<Highlight> {
     highlight::Highlighter::new(Completion::AllWords, None, &words, true).ranges(label)
 }
 
+fn autocomplete_width(text: &str) -> usize {
+    typed_width(text) + text.split_whitespace().count().saturating_sub(1)
+}
+
 fn typed_width(text: &str) -> usize {
     use unicode_script::{Script, UnicodeScript};
     text.chars()
@@ -3229,6 +3233,13 @@ mod tests {
         assert!(super::name_holds_as(name, &typed("museum of po")));
         assert!(!super::name_holds_as(name, &typed("pop museum")));
         assert!(!super::name_holds_as(name, &typed("museum of art")));
+    }
+
+    #[test]
+    fn the_space_between_words_counts_toward_a_query_long_enough_to_complete() {
+        assert_eq!(autocomplete_width("i 5"), 3);
+        assert_eq!(autocomplete_width("ab"), 2);
+        assert_eq!(autocomplete_width("東京"), 4);
     }
 
     #[test]
