@@ -5,6 +5,7 @@ use crate::{
     record::{ObjectType, Record, RoadClass, SortedWayIds, SourceProvenance, StreetRecord},
     util::geo::haversine_m,
     util::geo::{METRES_PER_DEGREE, line_geometry, line_parts},
+    util::text::collapse_whitespace,
 };
 
 use super::{
@@ -36,6 +37,19 @@ pub(crate) fn is_street(tags: &BTreeMap<String, String>) -> bool {
 
 pub(crate) fn street_name(tags: &BTreeMap<String, String>) -> Option<String> {
     tags.cleaned("name")
+        .or_else(|| route_numbers(tags).into_iter().next())
+}
+
+fn route_numbers(tags: &BTreeMap<String, String>) -> Vec<String> {
+    let major = tags
+        .get("highway")
+        .is_some_and(|value| RoadClass::of_highway(value) <= RoadClass::Primary);
+    match tags.get("ref") {
+        Some(numbers) if major && !tags.has("name") => {
+            numbers.split(';').filter_map(collapse_whitespace).collect()
+        }
+        _ => Vec::new(),
+    }
 }
 
 pub(crate) fn street_tags(tags: &BTreeMap<String, String>) -> BTreeMap<String, String> {
@@ -64,7 +78,11 @@ pub(crate) fn emit_street(
         let built = line_string_geometry(points)?;
         Some(StreetRecord {
             other_ways: Default::default(),
-            alt_names: alternate_names(tags, &name),
+            alt_names: {
+                let mut alt_names = alternate_names(tags, &name);
+                add_alt_names(&name, &mut alt_names, route_numbers(tags));
+                alt_names
+            },
             locality: None,
             road_class: tags
                 .get("highway")
@@ -291,6 +309,37 @@ mod tests {
     }
 
     #[test]
+    fn a_major_road_without_a_name_is_named_by_its_route_numbers() {
+        let mut out = Emitted::default();
+        let freeway = tag_map(&[("highway", "motorway"), ("ref", "I 5;US 2")]);
+        emit_street(
+            7,
+            &street_tags(&freeway),
+            Some(&[(47.60, -122.33), (47.61, -122.33)]),
+            &mut out,
+        );
+
+        let Some(Record::Street(record)) = out.records.first() else {
+            panic!("expected a street record");
+        };
+        assert_eq!(record.name, "I 5");
+        assert_eq!(record.alt_names, ["US 2"]);
+        assert_eq!(
+            street_name(&tag_map(&[("highway", "footway"), ("ref", "12")])),
+            None
+        );
+        assert_eq!(
+            street_name(&tag_map(&[
+                ("highway", "primary"),
+                ("name", "Aurora Avenue North"),
+                ("ref", "SR 99"),
+            ]))
+            .as_deref(),
+            Some("Aurora Avenue North")
+        );
+    }
+
+    #[test]
     fn rejects_named_highway_without_complete_geometry() {
         let mut out = Emitted::default();
         emit_street(99, &street_tags(&tags()), None, &mut out);
@@ -328,7 +377,7 @@ mod tests {
     #[test]
     fn keeps_only_street_tags_and_distinguishes_ref_only_highways() {
         assert_eq!(street_tags(&tags()).len(), 2);
-        let ref_only = tag_map(&[("highway", "primary"), ("ref", "401")]);
+        let ref_only = tag_map(&[("highway", "residential"), ("ref", "401")]);
         let unnamed = tag_map(&[("highway", "path")]);
         assert_eq!(
             missing_street_name_issue(&ref_only),
