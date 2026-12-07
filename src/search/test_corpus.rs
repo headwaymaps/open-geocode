@@ -1258,6 +1258,31 @@ fn write_autocomplete(writer: &mut PackFixture) {
             None,
         )
         .expect("lake");
+
+    for (object_id, name) in [
+        (24001, "Lake Washington Rowing Club"),
+        (24002, "Lake Washington Physical Therapy"),
+    ] {
+        let club = poi(object_id, name, "leisure:sports_centre", [-144.001, 64.001]);
+        writer.add(&club.into(), None).expect("club");
+    }
+    writer
+        .add(
+            &poi(24003, "Lake Washington", "natural:water", [-143.94, 64.014]).into(),
+            None,
+        )
+        .expect("lake");
+
+    writer
+        .add(
+            &poi(25001, "Seattle Coffee Shop", cafe, [-145.0, 65.0]).into(),
+            None,
+        )
+        .expect("near");
+    let mut far = poi(25002, "Coffee", cafe, [-145.05, 65.0]);
+    far.address =
+        Some(address_record("osm:node:0", "1", "Seattle Coffee Road", None, None).address);
+    writer.add(&far.into(), None).expect("far");
 }
 
 pub(super) fn top_ids(searcher: &TextSearcher, query: &str) -> Vec<String> {

@@ -3632,6 +3632,7 @@ struct Ranking {
     fame_first: bool,
     typed_words: u8,
     whole_last: Option<Term>,
+    named_words: Vec<Term>,
     sought: Vec<Word>,
 }
 
@@ -5081,6 +5082,7 @@ fn plan_ranking(
         near_first: false,
         typed_words: 0,
         whole_last: None,
+        named_words: Vec::new(),
         sought: plan
             .subject
             .iter()

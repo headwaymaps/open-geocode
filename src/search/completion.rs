@@ -747,6 +747,10 @@ impl Autocomplete<'_> {
                     word,
                 )
             }),
+            named_words: words
+                .iter()
+                .map(|word| Term::from_field_text(self.documents.queries.fields.name_text, word))
+                .collect(),
             ..Ranking::default()
         };
         let mut hits = self
@@ -1321,5 +1325,33 @@ mod tests {
 
         let found = suggest(&searcher, &searcher.places(), &options).expect("suggest");
         assert_eq!(found[0].record.id, "osm:node:23001");
+    }
+
+    #[test]
+    fn a_place_named_as_typed_leads_nearer_places_whose_names_run_on() {
+        let searcher = TextSearcher::open(&*AUTOCOMPLETE).expect("searcher");
+        let first = |query: &str, focus| {
+            let options = TextAutocompleteOptions {
+                focus: Some(focus),
+                ..TextAutocompleteOptions::new(query, 5)
+            };
+            suggest(&searcher, &searcher.places(), &options).expect("suggest")[0]
+                .record
+                .id
+                .clone()
+        };
+
+        assert_eq!(first("lake washington", [-144.0, 64.0]), "osm:node:24003");
+
+        let options = TextAutocompleteOptions {
+            focus: Some([-145.0, 65.0]),
+            ..TextAutocompleteOptions::new("seattle coffee", 5)
+        };
+        let places = searcher
+            .places()
+            .completion()
+            .autocomplete_as(&options, Completion::InOrder)
+            .expect("places");
+        assert_eq!(places[0].record.id, "osm:node:25001");
     }
 }
