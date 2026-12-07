@@ -1224,7 +1224,7 @@ fn rejection_triage(issue: CandidateIssue, tags: &BTreeMap<String, String>) -> R
         },
         CandidateIssue::StreetRefOnlyName => RejectionTriage {
             bucket: "needs_model_decision",
-            note: "highway has ref=* but no name=*; it may be useful for route-number search, but is not a reliable address street name",
+            note: "a highway below primary has ref=* but no name=*; it is not a reliable address street name",
         },
         CandidateIssue::MissingHouseNumber => RejectionTriage {
             bucket: "likely_usable_missing_source_data",
