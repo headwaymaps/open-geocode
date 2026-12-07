@@ -546,10 +546,6 @@ ids = [
   "tourism/information/terminal",
 ]
 
-[places.needs_wikidata]
-why = "A named house or block of flats is no place people look up: the Netherlands holds about 19,500 named buildings of the generic presets. One linked to Wikidata is known beyond its street."
-ids = ["building"]
-
 # --- OpenAddresses licences ---------------------------------------------
 
 [licences.permitted]

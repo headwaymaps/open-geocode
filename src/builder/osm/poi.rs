@@ -56,8 +56,6 @@ struct CatalogPreset {
     #[serde(default = "default_match_score")]
     match_score: f64,
     #[serde(default)]
-    needs_wikidata: bool,
-    #[serde(default)]
     never: bool,
 }
 
@@ -72,7 +70,6 @@ struct Preset {
     point: bool,
     area: bool,
     match_score: f64,
-    needs_wikidata: bool,
     never: bool,
 }
 
@@ -114,7 +111,6 @@ fn presets() -> &'static Presets {
                 point: has("point") || has("vertex"),
                 area: has("area") || has("line"),
                 match_score: preset.match_score,
-                needs_wikidata: preset.needs_wikidata,
                 never: preset.never,
             });
         }
@@ -147,7 +143,6 @@ impl PresetRank {
 
 fn place_preset(tags: &BTreeMap<String, String>, drawn: Drawn) -> Option<&'static Preset> {
     let presets = presets();
-    let linked = tags.contains_key("wikidata");
     let mut best: Option<(PresetRank, usize)> = None;
     for (key, value) in tags {
         let candidates = [
@@ -166,7 +161,7 @@ fn place_preset(tags: &BTreeMap<String, String>, drawn: Drawn) -> Option<&'stati
                     wanted => value == wanted,
                 })
             });
-            if !drawn_so || !tagged || (preset.needs_wikidata && !linked) {
+            if !drawn_so || !tagged {
                 continue;
             }
             let rank = PresetRank::of(preset);
@@ -1167,7 +1162,7 @@ mod tests {
         assert!(!named(&[("highway", "residential")]));
         assert!(!named(&[("landuse", "residential")]));
         assert!(named(&[("amenity", "bench"), ("shop", "bakery")]));
-        assert!(!drawn_named(&[("building", "yes")], Drawn::Area));
+        assert!(drawn_named(&[("building", "yes")], Drawn::Area));
         assert!(drawn_named(
             &[("building", "yes"), ("wikidata", "Q1")],
             Drawn::Area

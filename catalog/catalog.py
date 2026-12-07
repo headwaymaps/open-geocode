@@ -874,7 +874,7 @@ def licences_text():
 def places_text():
     """The presets whose named objects are places, as the builder matches them:
     the searchable presets of the keys `[places]` in curation.toml counts, less
-    those it never counts; and the ones that count only with a `wikidata` tag.
+    those it never counts.
     An unsearchable preset of any value (`amenity=*`) is a fallback the editor
     offers for a value it has no preset of, so a bench would match it; one of
     a value (`amenity=school`) is only hidden from the editor's search, and
@@ -883,13 +883,12 @@ def places_text():
     `shop=*`) is no place."""
     with open(CURATION, "rb") as f:
         curation = tomllib.load(f).get("places", {})
-    for name in ("keys", "never", "needs_wikidata"):
+    for name in ("keys", "never"):
         table = curation.get(name, {})
         if not str(table.get("why", "")).strip():
             raise SystemExit(f"curation: [places.{name}] has no why")
     keys = curation["keys"]["set"]
     never = curation["never"]["ids"]
-    needs_wikidata = curation["needs_wikidata"]["ids"]
 
     def under(pid, prefixes):
         return any(pid == p or pid.startswith(p + "/") for p in prefixes)
@@ -912,8 +911,6 @@ def places_text():
         row = dict(tags=preset["tags"], geometry=preset["geometry"])
         if "match_score" in preset:
             row["match_score"] = preset["match_score"]
-        if under(pid, needs_wikidata):
-            row["needs_wikidata"] = True
         rows[pid] = row
     meta = dict(source=SNAPSHOTS["id-tagging-schema"], version=snapshot["version"], keys=sorted(keys))
     return snapshot_text(meta, "presets", dict(sorted(rows.items())))
