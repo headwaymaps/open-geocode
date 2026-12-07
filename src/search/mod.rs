@@ -2685,10 +2685,8 @@ fn autocomplete_number(tokens: &[String]) -> Option<&str> {
 }
 
 fn is_address_number_token(token: &str) -> bool {
-    token
-        .chars()
-        .next()
-        .is_some_and(|character| character.is_ascii_digit())
+    token.starts_with(|character: char| character.is_ascii_digit())
+        && street_ordinal_number(token).is_none()
 }
 
 mod at_least;
@@ -3231,6 +3229,14 @@ mod tests {
         assert!(super::name_holds_as(name, &typed("museum of po")));
         assert!(!super::name_holds_as(name, &typed("pop museum")));
         assert!(!super::name_holds_as(name, &typed("museum of art")));
+    }
+
+    #[test]
+    fn an_ordinal_is_a_street_name_not_a_house_number() {
+        assert!(is_address_number_token("23"));
+        assert!(is_address_number_token("23b"));
+        assert!(!is_address_number_token("23rd"));
+        assert!(!is_address_number_token("1st"));
     }
 
     #[test]

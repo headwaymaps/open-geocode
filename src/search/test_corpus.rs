@@ -1284,6 +1284,16 @@ fn write_autocomplete(writer: &mut PackFixture) {
             None,
         )
         .expect("poi");
+
+    for (id, name, at) in [
+        ("osm:way:21001", "23rd Avenue", [-141.05, 61.0]),
+        ("osm:way:21002", "Pine Avenue", [-141.0, 61.0]),
+        ("osm:way:21003", "Cedar Avenue", [-141.0, 61.0]),
+    ] {
+        writer
+            .add(&street_at(id, name, at).into(), None)
+            .expect("street");
+    }
 }
 
 pub(super) fn assert_labels_once(hits: &[TextSearchHit]) {
