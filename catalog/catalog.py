@@ -906,7 +906,7 @@ def places_text():
         allowed = keys[key]
         if allowed != "*" and not under(pid, [f"{key}/{value}" for value in allowed]):
             continue
-        if not set(preset["geometry"]) & {"point", "vertex", "area"}:
+        if not set(preset["geometry"]) & {"point", "vertex", "line", "area"}:
             continue
         row = dict(tags=preset["tags"], geometry=preset["geometry"])
         if "match_score" in preset:
