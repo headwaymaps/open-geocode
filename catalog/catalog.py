@@ -954,6 +954,11 @@ def categories_text(places_json):
     normalizes them as it normalizes search text when it loads them.
     Returns the text, the presets with no English word, and a coverage report."""
     presets = {pid: p for pid, p in json.loads(places_json)["presets"].items() if not p.get("never")}
+    with open(CURATION, "rb") as f:
+        wordless = tomllib.load(f)["places"]["wordless_below"]
+    if not str(wordless.get("why", "")).strip():
+        raise SystemExit("curation: [places.wordless_below] has no why")
+    lends_words = {pid: not any(pid.startswith(above + "/") for above in wordless["ids"]) for pid in presets}
     words = load_snapshot("id-tagging-schema-words")
     groups_snapshot = load_snapshot("organicmaps")
     lock = load_lock()
@@ -973,7 +978,7 @@ def categories_text(places_json):
     member = {pid: [] for pid in order}
 
     def join(group, pid, group_words):
-        if group_words and pid in member:
+        if group_words and pid in member and lends_words[pid]:
             groups.setdefault(group, group_words)
             if group not in member[pid]:
                 member[pid].append(group)
@@ -1002,7 +1007,7 @@ def categories_text(places_json):
     group_index = {g: i for i, g in enumerate(group_order)}
 
     by_lang = {"names": {}, "terms": {}}
-    for pid in order:
+    for pid in (pid for pid in order if lends_words[pid]):
         for lang, ws in rows.get(pid, {}).get("words", {}).items():
             for kind, w in [("names", ws[0])] + [("terms", t) for t in ws[1:]]:
                 if w:

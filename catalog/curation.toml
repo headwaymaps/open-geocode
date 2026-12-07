@@ -506,7 +506,6 @@ waterway = "*"
 [places.never]
 why = "Street furniture and fittings: a name on one says what it is (\"Bench\", \"Bin 4\"), not a place to find. Kept out as the hand-written lists did before the presets."
 ids = [
-  "amenity/atm",
   "amenity/bbq",
   "amenity/bench",
   "amenity/bicycle_parking",
@@ -524,8 +523,7 @@ ids = [
   "amenity/recycling",
   "amenity/shelter",
   "amenity/telephone",
-  "amenity/toilets",
-  "amenity/vending_machine",
+  "amenity/vending_machine/parking_tickets",
   "amenity/waste_basket",
   "amenity/waste_disposal",
   "amenity/water_point",
@@ -546,6 +544,10 @@ ids = [
   "tourism/information/route_marker",
   "tourism/information/terminal",
 ]
+
+[places.wordless_below]
+why = "A vending machine is filed under one category whatever it sells, so a word for what it sells (\"fuel\", \"food\") would answer every vending machine. Presets below these count as places but lend no words."
+ids = ["amenity/vending_machine"]
 
 # --- OpenAddresses licences ---------------------------------------------
 

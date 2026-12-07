@@ -1502,6 +1502,27 @@ mod tests {
     }
 
     #[test]
+    fn cash_machines_vending_machines_and_toilets_are_places() {
+        let point = |pairs: &[(&str, &str)]| poi_category(&tag_map(pairs), Drawn::Point);
+        assert_eq!(point(&[("amenity", "atm")]).as_deref(), Some("amenity:atm"));
+        assert_eq!(
+            point(&[("amenity", "toilets")]).as_deref(),
+            Some("amenity:toilets")
+        );
+        assert_eq!(
+            point(&[("amenity", "vending_machine"), ("vending", "coffee")]).as_deref(),
+            Some("amenity:vending_machine")
+        );
+        assert_eq!(
+            point(&[
+                ("amenity", "vending_machine"),
+                ("vending", "parking_tickets")
+            ]),
+            None
+        );
+    }
+
+    #[test]
     fn a_key_any_preset_takes_every_value_but_no() {
         let point = |pairs: &[(&str, &str)]| poi_category(&tag_map(pairs), Drawn::Point);
         assert_eq!(point(&[("craft", "yes")]).as_deref(), Some("craft:yes"));

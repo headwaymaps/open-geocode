@@ -409,6 +409,20 @@ mod tests {
     }
 
     #[test]
+    fn what_a_vending_machine_sells_names_no_vending_machine() {
+        assert_eq!(of_query("fuel"), Some(vec!["amenity fuel"]));
+        assert!(
+            !of_query("food")
+                .expect("food")
+                .contains(&"amenity vending_machine")
+        );
+        assert_eq!(
+            of_query("vending machine"),
+            Some(vec!["amenity vending_machine"])
+        );
+    }
+
+    #[test]
     fn a_whole_word_beats_the_start_of_another() {
         let park = of_query("park").expect("park");
         assert!(park.contains(&"leisure park"));
