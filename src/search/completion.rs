@@ -1261,4 +1261,15 @@ mod tests {
         assert!(ids.contains(&"osm:node:20002"), "{ids:?}");
         assert!(!found[0].highlights.is_empty());
     }
+    #[test]
+    fn a_leading_ordinal_completes_the_street_not_a_house() {
+        let searcher = TextSearcher::open(&*AUTOCOMPLETE).expect("searcher");
+        let options = TextAutocompleteOptions {
+            focus: Some([-141.0, 61.0]),
+            ..TextAutocompleteOptions::new("23rd ave", 5)
+        };
+
+        let found = suggest(&searcher, &searcher.places(), &options).expect("suggest");
+        assert_eq!(found[0].record.id, "osm:way:21001");
+    }
 }
