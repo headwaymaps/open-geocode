@@ -155,12 +155,13 @@ fn place_preset(tags: &BTreeMap<String, String>, drawn: Drawn) -> Option<&'stati
                 Drawn::Point => preset.point,
                 Drawn::Area => preset.area,
             };
-            let tagged = preset.tags.iter().all(|(key, wanted)| {
-                tags.get(key).is_some_and(|value| match wanted.as_str() {
-                    ANY => value != "no",
-                    wanted => value == wanted,
-                })
-            });
+            let tagged = tags.contains_key(&preset.key)
+                && preset.tags.iter().all(|(key, wanted)| {
+                    tags.get(key).is_some_and(|value| match wanted.as_str() {
+                        ANY => value != "no",
+                        wanted => value == wanted,
+                    })
+                });
             if !drawn_so || !tagged {
                 continue;
             }
@@ -1131,6 +1132,14 @@ mod tests {
         assert_eq!(
             area(&[("natural", "water"), ("water", "lake")]).as_deref(),
             Some("natural:water")
+        );
+        assert_eq!(
+            area(&[("military", "airfield"), ("aeroway", "aerodrome")]).as_deref(),
+            Some("aeroway:aerodrome")
+        );
+        assert_eq!(
+            area(&[("landuse", "military"), ("military", "airfield")]).as_deref(),
+            Some("landuse:military")
         );
     }
 

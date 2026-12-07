@@ -479,7 +479,7 @@ ireland-and-northern-ireland = ["Ireland and Northern Ireland", "Ireland", "Nort
 # --- Places ------------------------------------------------------------
 
 [places.keys]
-why = "A named object is a place when it matches a searchable iD preset of one of these keys. A key set to \"*\" counts every preset of it; a list counts only those values. natural, landuse, boundary and highway also tag land cover, zoning and roads, which no one looks up as a place by name."
+why = "A named object is a place when it matches a searchable iD preset of one of these keys. A key set to \"*\" counts every preset of it; a list counts only those values. natural, boundary and highway also tag land cover and roads, which no one looks up as a place by name."
 
 [places.keys.set]
 aeroway = ["aerodrome", "airstrip", "helipad", "heliport", "terminal"]
@@ -492,7 +492,7 @@ emergency = ["ambulance_station", "lifeguard", "mountain_rescue"]
 healthcare = "*"
 highway = ["bus_stop", "rest_area", "services"]
 historic = "*"
-landuse = ["cemetery", "recreation_ground", "religious", "winter_sports"]
+landuse = "*"
 leisure = "*"
 man_made = "*"
 natural = ["bay", "beach", "cape", "cave_entrance", "glacier", "heath", "peak", "ridge", "saddle", "spring", "valley", "volcano", "water", "wetland", "wood"]
