@@ -3983,11 +3983,17 @@ fn suggest_typed(
     if !directional.is_empty() {
         return Ok(directional);
     }
+    let candidates = TextAutocompleteOptions {
+        limit: MAX_AUTOCOMPLETE_LIMIT,
+        ..options.clone()
+    };
     let tier = |completion, only_near: bool| -> Result<Vec<TextSearchHit>> {
         let mut addresses = addresses
             .completion()
-            .autocomplete_as(options, completion)?;
-        let mut places = places.completion().autocomplete_as(options, completion)?;
+            .autocomplete_as(&candidates, completion)?;
+        let mut places = places
+            .completion()
+            .autocomplete_as(&candidates, completion)?;
         if let (true, Some(focus)) = (only_near, options.focus) {
             addresses.retain(|hit| within_bias(hit, focus));
             places.retain(|hit| within_bias(hit, focus));

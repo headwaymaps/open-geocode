@@ -1242,6 +1242,22 @@ fn write_autocomplete(writer: &mut PackFixture) {
 
     let interstate = street_at("osm:way:22001", "I 5", [-142.0, 62.0]);
     writer.add(&interstate.into(), None).expect("street");
+
+    for at in 0..12 {
+        let shop = poi(
+            23010 + at,
+            &format!("South Lake Union Shop {at}"),
+            "shop:convenience",
+            [-142.997, 63.012],
+        );
+        writer.add(&shop.into(), None).expect("shop");
+    }
+    writer
+        .add(
+            &poi(23001, "Lake Union", "natural:water", [-143.017, 63.041]).into(),
+            None,
+        )
+        .expect("lake");
 }
 
 pub(super) fn top_ids(searcher: &TextSearcher, query: &str) -> Vec<String> {

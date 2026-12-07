@@ -1310,4 +1310,16 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn a_place_named_as_typed_leads_past_nearer_places_that_only_contain_it() {
+        let searcher = TextSearcher::open(&*AUTOCOMPLETE).expect("searcher");
+        let options = TextAutocompleteOptions {
+            focus: Some([-143.0, 63.0]),
+            ..TextAutocompleteOptions::new("lake union", 5)
+        };
+
+        let found = suggest(&searcher, &searcher.places(), &options).expect("suggest");
+        assert_eq!(found[0].record.id, "osm:node:23001");
+    }
 }
