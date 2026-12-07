@@ -249,6 +249,7 @@ pub(super) fn resolve_group(mut places: Vec<Place>) -> Vec<Place> {
             .then(left.source.object_type.cmp(&right.source.object_type))
             .then(left.source.object_id.cmp(&right.source.object_id))
     });
+    let places = join_touching(places);
     let mut leaders: Vec<Place> = Vec::new();
     let mut addresses = HashMap::<(String, AddressKey), Vec<usize>>::new();
     let mut nodes = HashMap::<i64, Vec<usize>>::new();
@@ -294,19 +295,7 @@ pub(super) fn resolve_group(mut places: Vec<Place>) -> Vec<Place> {
         {
             let leader = &mut leaders[at];
             let unaddressed = leader.record.address.is_none();
-            if !unaddressed && matching_postcode(leader).is_none() {
-                leader.identity.inherited_postcode = matching_postcode(&place);
-            }
-            for (own, theirs) in [
-                (&mut leader.identity.websites, place.identity.websites),
-                (&mut leader.identity.phones, place.identity.phones),
-                (&mut leader.identity.refs, place.identity.refs),
-            ] {
-                if own.is_empty() {
-                    *own = theirs;
-                }
-            }
-            merge(&mut leader.record, place.record);
+            merge_place(leader, place);
             if unaddressed && let Some(key) = leader.record.address.as_ref().and_then(address_key) {
                 addresses
                     .entry((leader.record.category.clone(), key))
@@ -335,6 +324,75 @@ pub(super) fn resolve_group(mut places: Vec<Place>) -> Vec<Place> {
         }
     }
     leaders
+}
+
+fn root(joined_to: &mut [usize], mut at: usize) -> usize {
+    while joined_to[at] != at {
+        joined_to[at] = joined_to[joined_to[at]];
+        at = joined_to[at];
+    }
+    at
+}
+
+fn merge_place(leader: &mut Place, place: Place) {
+    if leader.record.address.is_some() && matching_postcode(leader).is_none() {
+        leader.identity.inherited_postcode = matching_postcode(&place);
+    }
+    for (own, theirs) in [
+        (&mut leader.identity.websites, place.identity.websites),
+        (&mut leader.identity.phones, place.identity.phones),
+        (&mut leader.identity.refs, place.identity.refs),
+    ] {
+        if own.is_empty() {
+            *own = theirs;
+        }
+    }
+    merge(&mut leader.record, place.record);
+}
+
+fn join_touching(places: Vec<Place>) -> Vec<Place> {
+    let mut joined_to: Vec<usize> = (0..places.len()).collect();
+    let mut at_node = HashMap::<(&str, i64), Vec<usize>>::new();
+    let mut components: Vec<Option<Place>> = places.iter().cloned().map(Some).collect();
+    for (index, place) in places.iter().enumerate() {
+        for &node in &place.identity.nodes {
+            let candidates = at_node
+                .entry((place.record.category.as_str(), node))
+                .or_default();
+            for &candidate in candidates.iter() {
+                let (left, right) = (root(&mut joined_to, candidate), root(&mut joined_to, index));
+                if left == right {
+                    continue;
+                }
+                let (first, second) = (left.min(right), left.max(right));
+                let (before, after) = components.split_at_mut(second);
+                let leader = before[first].as_mut().expect("component root exists");
+                let member = after[0].as_ref().expect("component root exists");
+                if !conflict(leader, member) {
+                    let member = after[0].take().expect("component root exists");
+                    merge_place(leader, member);
+                    joined_to[second] = first;
+                }
+            }
+            candidates.push(index);
+        }
+    }
+    let mut slots = HashMap::<usize, usize>::new();
+    let mut joined: Vec<Place> = Vec::new();
+    for (index, mut place) in places.into_iter().enumerate() {
+        let component = root(&mut joined_to, index);
+        if let Some(&slot) = slots.get(&component) {
+            let leader = &mut joined[slot];
+            leader.identity.nodes.append(&mut place.identity.nodes);
+            leader.identity.nodes.sort_unstable();
+            leader.identity.nodes.dedup();
+            merge_place(leader, place);
+        } else {
+            slots.insert(component, joined.len());
+            joined.push(place);
+        }
+    }
+    joined
 }
 
 fn one_place(leader: &Place, member: &Place, point: [f64; 2]) -> bool {
@@ -1041,11 +1099,87 @@ mod tests {
             ])),
             [(1, vec![(ObjectType::Way, 2)])]
         );
+        assert_eq!(
+            ids(resolve(vec![
+                piece(1, east(0.0), vec![100, 101]),
+                piece(2, east(1600.0), vec![102, 103]),
+                piece(3, east(800.0), vec![101, 102]),
+            ])),
+            [(1, vec![(ObjectType::Way, 2), (ObjectType::Way, 3)])]
+        );
         let apart_pieces = vec![
             piece(1, east(0.0), vec![100, 101]),
             piece(2, east(800.0), vec![102, 103]),
         ];
         assert_apart(apart_pieces);
+    }
+
+    #[test]
+    fn touching_components_keep_accumulated_conflicts() {
+        let piece = |id, nodes| {
+            let mut piece = place(id, "waterway:canal", east(id as f64 * 800.0));
+            piece.record.source = SourceProvenance::osm(ObjectType::Way, id);
+            piece.identity.nodes = nodes;
+            piece
+        };
+        assert_eq!(
+            ids(resolve(vec![
+                piece(1, vec![1, 2]),
+                at(piece(2, vec![2, 3]), "1", "Main Street"),
+                at(piece(3, vec![3, 4]), "2", "Main Street"),
+            ])),
+            [(1, vec![(ObjectType::Way, 2)]), (3, vec![])]
+        );
+    }
+
+    #[test]
+    fn compatible_pieces_join_after_a_conflicting_piece_at_the_same_node() {
+        let piece = |id, item_id, nodes| {
+            let mut piece = item(
+                place(id, "waterway:canal", east(id as f64 * 800.0)),
+                item_id,
+            );
+            piece.record.source = SourceProvenance::osm(ObjectType::Way, id);
+            piece.identity.nodes = nodes;
+            piece
+        };
+        assert_eq!(
+            ids(resolve(vec![
+                piece(1, 1, vec![1]),
+                piece(2, 1, vec![3]),
+                piece(3, 2, vec![1, 2]),
+                piece(4, 2, vec![1, 3]),
+                piece(5, 2, vec![3, 4]),
+            ])),
+            [
+                (1, vec![]),
+                (2, vec![]),
+                (3, vec![(ObjectType::Way, 4), (ObjectType::Way, 5)])
+            ]
+        );
+    }
+
+    #[test]
+    fn touching_pieces_preserve_identity_for_later_matches() {
+        let mut first = at(place(1, "waterway:canal", east(0.0)), "1", "Main Street");
+        first.record.source = SourceProvenance::osm(ObjectType::Way, 1);
+        first.identity.nodes = vec![1];
+        let mut second = place(2, "waterway:canal", east(800.0));
+        second.record.source = SourceProvenance::osm(ObjectType::Way, 2);
+        second.identity.nodes = vec![1];
+        second.identity.websites = vec!["example.com".to_string()];
+        second.identity.phones = vec!["1234567".to_string()];
+        second.identity.refs = vec!["ref".to_string()];
+        second.identity.inherited_postcode = Some("1234".to_string());
+        let joined = resolve_group(vec![first, second]);
+        assert_eq!(joined.len(), 1);
+        assert_eq!(joined[0].identity.websites, ["example.com"]);
+        assert_eq!(joined[0].identity.phones, ["1234567"]);
+        assert_eq!(joined[0].identity.refs, ["ref"]);
+        assert_eq!(
+            joined[0].identity.inherited_postcode.as_deref(),
+            Some("1234")
+        );
     }
 
     #[test]
