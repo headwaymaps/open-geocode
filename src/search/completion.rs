@@ -866,6 +866,27 @@ mod tests {
     }
 
     #[test]
+    fn a_near_street_named_as_typed_comes_before_places_that_start_with_it() {
+        let hit = |id: &str, layer: &str, name: &str, focus_band: u8| TextSearchHit {
+            signals: Signals {
+                focus_band,
+                ..Signals::default()
+            },
+            ..suggestion(id, layer, name)
+        };
+        let addresses = vec![
+            hit("osm:way:1", "street", "I 90", 2),
+            hit("osm:way:2", "street", "I 90 Trail", 2),
+            hit("osm:way:3", "street", "I 90", 9),
+        ];
+        let places = vec![hit("osm:node:4", "poi", "I-90 & Richards Rd", 2)];
+        assert_eq!(
+            hit_ids(&mix("i 90", addresses, places, 0, true, false)),
+            ["osm:way:1", "osm:node:4", "osm:way:2", "osm:way:3"]
+        );
+    }
+
+    #[test]
     fn autocompletes_prefixes_and_hydrates_records_from_pack() {
         let searcher = TextSearcher::open(&*BASICS).expect("searcher");
         let hits = searcher

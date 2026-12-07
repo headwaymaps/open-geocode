@@ -4137,16 +4137,22 @@ fn mix(
         mixed.extend(places);
     } else {
         if near_first {
+            let typed = tokens.join(" ");
             let (whole, rest): (Vec<_>, Vec<_>) = addresses.into_iter().partition(|hit| {
-                hit.named_place
+                let near = usize::from(hit.signals.focus_band) < BIAS_BANDS;
+                let street_as_typed = hit.record.layer == Layer::Street.as_str()
+                    && near
+                    && name_words(&hit.record.name).as_deref() == Some(typed.as_str());
+                let place_as_typed = hit.named_place
                     && search_key(&hit.record.name).is_some_and(|name| {
-                        if usize::from(hit.signals.focus_band) < BIAS_BANDS {
+                        if near {
                             name.split_whitespace().count() == tokens.len()
                                 && name_starts_as(&hit.record.name, &tokens, typos)
                         } else {
-                            name == tokens.join(" ")
+                            name == typed
                         }
-                    })
+                    });
+                street_as_typed || place_as_typed
             });
             mixed.extend(whole);
             addresses = rest;
