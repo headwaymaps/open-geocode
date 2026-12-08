@@ -1,7 +1,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
-    io::{self, BufRead, BufReader, BufWriter, Write},
+    io::{self, BufRead, BufReader, BufWriter, Read, Write},
     path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
 };
@@ -137,27 +137,59 @@ pub(super) const CACHE: &str = "admin-areas";
 
 #[derive(Debug, Clone)]
 pub struct Pin {
-    pub release: String,
+    pub directory: String,
     pub stem: String,
     pub index_sha: String,
     pub index_bytes: u64,
     pub parts: Vec<u64>,
-    pub release_base: String,
 }
 
 impl Pin {
+    pub fn from_release_url(url: &str) -> Result<Self> {
+        let uri = url
+            .parse::<ureq::http::Uri>()
+            .map_err(|_| invalid_release_url(url))?;
+        if !matches!(uri.scheme_str(), Some("http" | "https"))
+            || uri
+                .authority()
+                .is_none_or(|authority| authority.as_str().contains('@'))
+            || uri.query().is_some()
+            || url.contains('#')
+        {
+            return Err(invalid_release_url(url));
+        }
+        let base = url.trim_end_matches('/');
+        let sums = download_release_file(&format!("{base}/SHA256SUMS"), 1024 * 1024)?;
+        let sums = std::str::from_utf8(&sums).map_err(|_| {
+            Error::BadInput(
+                "admin areas SHA256SUMS is not UTF-8; supply a valid release directory".into(),
+            )
+        })?;
+        let (stem, index_sha) = index_from_sums(sums)?;
+        let index_url = format!("{base}/{stem}.index");
+        let bytes = download_release_file(&index_url, PART_BYTES - 1)?;
+        let mut sha = Sha256::new(&SHA256);
+        sha.update(&bytes);
+        if pinned::hex(sha) != index_sha {
+            return Err(Error::BadInput(format!(
+                "{index_url} does not match SHA256SUMS; supply a consistent release"
+            )));
+        }
+        let index: Index = serde_json::from_slice(&bytes)?;
+        let pin = Self {
+            directory: base.into(),
+            stem,
+            index_sha,
+            index_bytes: u64::try_from(bytes.len()).expect("index size fits u64"),
+            parts: index.parts,
+        };
+        pin.validate()?;
+        Ok(pin)
+    }
+
     fn validate(&self) -> Result<()> {
         let date = self.stem.strip_prefix("admin-areas-");
         if date.is_none_or(|date| date.len() != 10 || date.parse::<jiff::civil::Date>().is_err())
-            || !self
-                .release
-                .as_bytes()
-                .first()
-                .is_some_and(u8::is_ascii_alphanumeric)
-            || !self
-                .release
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
             || self.index_bytes == 0
             || self.index_bytes >= PART_BYTES
             || self.index_sha.len() != 64
@@ -173,12 +205,63 @@ impl Pin {
     }
 
     fn url(&self, name: &str) -> String {
-        pinned::release_url(&self.release_base, &self.release, name)
+        format!("{}/{name}", self.directory)
     }
 
     fn index_name(&self) -> String {
         format!("{}.index", self.stem)
     }
+}
+
+fn invalid_release_url(url: &str) -> Error {
+    Error::BadInput(format!(
+        "invalid admin areas release URL {url:?}; supply an HTTP(S) directory URL without a query or fragment"
+    ))
+}
+
+fn index_from_sums(sums: &str) -> Result<(String, String)> {
+    let mut entries = sums.lines().filter_map(|line| {
+        let (sha, name) = line.split_once("  ")?;
+        let stem = name.strip_suffix(".index")?;
+        let date = stem.strip_prefix("admin-areas-")?;
+        (date.len() == 10 && date.parse::<jiff::civil::Date>().is_ok()).then_some((stem, sha))
+    });
+    let Some((stem, sha)) = entries.next() else {
+        return Err(Error::BadInput("admin areas SHA256SUMS must contain exactly one admin-areas-<DATE>.index entry; supply a valid release".into()));
+    };
+    if entries.next().is_some()
+        || sha.len() != 64
+        || !sha.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err(Error::BadInput("admin areas SHA256SUMS must contain exactly one admin-areas-<DATE>.index entry with a valid SHA-256; supply a valid release".into()));
+    }
+    Ok((stem.to_string(), sha.to_ascii_lowercase()))
+}
+
+fn download_release_file(url: &str, limit: u64) -> Result<Vec<u8>> {
+    let mut response = pinned::agent(None)
+        .get(url)
+        .call()
+        .map_err(|error| Error::Fetch {
+            url: url.into(),
+            message: format!("could not download admin areas release file: {error}"),
+        })?;
+    let mut bytes = Vec::new();
+    response
+        .body_mut()
+        .as_reader()
+        .take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| Error::Fetch {
+            url: url.into(),
+            message: format!("could not read admin areas release file: {error}"),
+        })?;
+    if u64::try_from(bytes.len()).expect("file size fits u64") > limit {
+        return Err(Error::BadInput(format!(
+            "admin areas release file {url} is too large; supply a valid release"
+        )));
+    }
+    Ok(bytes)
 }
 
 pub(super) struct Loaded {
@@ -200,7 +283,7 @@ pub(super) fn load(
     pin.validate()?;
     let index_name = pin.index_name();
     let descriptor = pinned::Asset {
-        release: &pin.release,
+        release: &pin.stem,
         name: &index_name,
         bytes: pin.index_bytes,
         sha256: &pin.index_sha,
@@ -1042,5 +1125,50 @@ impl Part {
         writeln!(sums, "{}  {}", pinned::hex(self.sha), self.name)
             .at("failed to write", sums_path)?;
         Ok((file, self.path))
+    }
+}
+
+#[cfg(test)]
+mod hosted_release_tests {
+    use super::*;
+
+    #[test]
+    fn checksum_file_selects_one_dated_index() {
+        let sha = "a".repeat(64);
+        let sums = format!(
+            "{sha}  admin-areas-2026-11-09.data.000\n{sha}  admin-areas-2026-11-09.index\n{sha}  admin-areas-2026-11-09.report.json\n"
+        );
+        assert_eq!(
+            index_from_sums(&sums).expect("index"),
+            ("admin-areas-2026-11-09".into(), sha)
+        );
+    }
+
+    #[test]
+    fn checksum_file_rejects_missing_ambiguous_and_invalid_indexes() {
+        let sha = "a".repeat(64);
+        for sums in [
+            String::new(),
+            format!("{sha}  admin-areas-2026-11-09.index\n{sha}  admin-areas-2026-11-10.index\n"),
+            "bad  admin-areas-2026-11-09.index\n".into(),
+        ] {
+            assert!(matches!(index_from_sums(&sums), Err(Error::BadInput(_))));
+        }
+    }
+
+    #[test]
+    fn malformed_release_urls_are_bad_input() {
+        for url in [
+            "relative/path",
+            "ftp://example.com/release",
+            "https://example.com/release?query=1",
+            "https://example.com/release#fragment",
+            "http://user@example.com/release",
+        ] {
+            assert!(
+                matches!(Pin::from_release_url(url), Err(Error::BadInput(_))),
+                "{url}"
+            );
+        }
     }
 }
