@@ -243,6 +243,13 @@ struct OvertureArgs {
     overture_boundaries: Vec<PathBuf>,
 }
 
+#[derive(Debug, Args)]
+struct AdminAreasArgs {
+    /// Use admin areas from a hosted release directory URL.
+    #[arg(long, value_name = "URL")]
+    admin_areas: Option<String>,
+}
+
 #[derive(Debug, Subcommand)]
 #[expect(
     clippy::doc_markdown,
@@ -269,6 +276,9 @@ enum PackCommand {
             value_parser = clap::value_parser!(u64).range(MIN_MEMORY_BUDGET_MB..=MAX_MEMORY_BUDGET_MB),
         )]
         memory_budget_mb: Option<u64>,
+
+        #[command(flatten)]
+        admin_areas: Box<AdminAreasArgs>,
 
         /// Directory for scratch files. Defaults to inside the Pack directory.
         #[arg(long)]
@@ -671,6 +681,7 @@ async fn main() -> Result<()> {
             inputs,
             pack,
             memory_budget_mb,
+            admin_areas,
             scratch_dir,
             scratch_budget_mb,
             force,
@@ -684,6 +695,11 @@ async fn main() -> Result<()> {
             qrank,
             timezones,
         }) => {
+            let admin_areas = admin_areas
+                .admin_areas
+                .as_deref()
+                .map(open_geocode::builder::osm::areas::Pin::from_release_url)
+                .transpose()?;
             resources::opt_out_of_power_throttling();
             resources::yield_to_interactive_programs();
             let addresses = address_sources(&pack, *openaddresses, japan_chiban, &address_files)?;
@@ -715,6 +731,7 @@ async fn main() -> Result<()> {
                     (_, true) => Leftover::Clear,
                     _ => Leftover::Refuse,
                 },
+                admin_areas: admin_areas.unwrap_or_else(|| BuildOsmOptions::default().admin_areas),
                 ..BuildOsmOptions::default()
             };
             let staffed = plan_osm_build(&options)?

@@ -255,7 +255,7 @@ pub(super) fn cover(
         }
     }
     Ok(Cover {
-        asset: pin.release.clone(),
+        asset: pin.stem.clone(),
         outlines_sha256,
         regions: ids.into_iter().zip(held).collect(),
         subdivisions: total.subdivisions,

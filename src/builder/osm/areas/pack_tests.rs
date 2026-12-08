@@ -44,12 +44,11 @@ fn pin(directory: &Path) -> Pin {
     let mut sha = Sha256::new(&SHA256);
     sha.update(&index);
     Pin {
-        release: RELEASE_TAG.to_owned(),
+        directory: format!("http://127.0.0.1:0/{RELEASE_TAG}"),
         stem: RELEASE.to_owned(),
         parts: read_index(directory).parts,
         index_sha: pinned::hex(sha),
         index_bytes: index.len() as u64,
-        release_base: "http://127.0.0.1:0".into(),
     }
 }
 
@@ -730,8 +729,9 @@ impl Server {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&requests);
         let mut pin = pin(asset);
-        pin.release_base = format!("http://{address}");
+        pin.directory = format!("http://{address}/{RELEASE_TAG}");
         let index = fs::read(asset.join(INDEX_NAME)).expect("index");
+        let sums = fs::read(asset.join("SHA256SUMS")).expect("checksums");
         let parts = (0..pin.parts.len())
             .map(|part| {
                 let name = part_name(RELEASE, part);
@@ -761,7 +761,15 @@ impl Server {
                     path: name.clone(),
                     range: range.clone(),
                 });
-                if name == format!("/{RELEASE_TAG}/{INDEX_NAME}") {
+                if name == format!("/{RELEASE_TAG}/SHA256SUMS") {
+                    write!(
+                        connection,
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        sums.len()
+                    )
+                    .expect("checksum headers");
+                    connection.write_all(&sums).expect("checksum response");
+                } else if name == format!("/{RELEASE_TAG}/{INDEX_NAME}") {
                     write!(
                         connection,
                         "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -909,6 +917,33 @@ fn an_asset_split_into_parts_serves_blocks_from_each_part() {
 }
 
 #[test]
+fn a_hosted_release_builds_and_reuses_cached_blocks() {
+    let server = Server::start(&WORLD.asset, false);
+    let directory = TempDir::new("admin-areas-hosted");
+    let url = format!("http://{}/{RELEASE_TAG}", server.address);
+    let hosted = Pin::from_release_url(&url).expect("hosted release");
+    assert_eq!(hosted.index_sha, server.pin.index_sha);
+    assert_eq!(hosted.index_bytes, server.pin.index_bytes);
+    assert_eq!(hosted.parts, server.pin.parts);
+    let options = regional_options(directory.join("pack"), hosted);
+    build_osm_pack(&options).expect("hosted build");
+    let mut expected = vec![
+        Request {
+            path: format!("/{RELEASE_TAG}/SHA256SUMS"),
+            range: None,
+        },
+        Request {
+            path: format!("/{RELEASE_TAG}/{INDEX_NAME}"),
+            range: None,
+        },
+    ];
+    expected.extend(requests_for(&local_blocks(&WORLD.asset, &WORLD.footprint)));
+    assert_eq!(server.requests(), expected);
+    build_osm_pack(&options).expect("cached build");
+    assert_eq!(server.requests(), expected);
+}
+
+#[test]
 fn a_rebuild_uses_cached_ranges_and_skips_distant_blocks() {
     let server = Server::start(&WORLD.asset, false);
     let dir = TempDir::new("admin-areas-rebuild");
@@ -1005,6 +1040,24 @@ fn stopped_after_loading_areas(pack: PathBuf) -> BuildOsmOptions {
     stop_before_checkpointing_addresses(&options);
     options.leftover = Leftover::Resume;
     options
+}
+
+#[test]
+fn resuming_with_a_different_admin_areas_index_is_refused() {
+    let directory = TempDir::new("admin-areas-resume-changed");
+    let mut options = stopped_after_loading_areas(directory.join("pack"));
+    let found = resume::find(&options.pack).expect("find checkpoint");
+    let checkpoint: serde_json::Value =
+        serde_json::from_slice(&fs::read(found[0].manifest()).expect("read checkpoint"))
+            .expect("parse checkpoint");
+    options.admin_areas.index_sha = "0".repeat(64);
+    let error = build_osm_pack(&options).expect_err("changed index is refused");
+    assert!(
+        matches!(error, Error::BadOptions(message) if message == format!(
+            "the build that stopped after \"{}\" in {} cannot go on, it was a build of something else:\n  the pinned admin areas changed\npass --fresh to clear it and start over",
+            checkpoint["stage"].as_str().expect("stage"), found[0].scratch.display(),
+        ))
+    );
 }
 
 #[test]

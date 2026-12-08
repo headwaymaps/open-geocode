@@ -54,6 +54,9 @@ Options:
       --memory-budget-mb <MEMORY_BUDGET_MB>
           Memory the build may hold, in MiB (64 to 1048576), beside a fixed 512 MiB and 64 MiB per worker thread. Larger inputs spill to scratch files on disk instead of using more memory. Defaults to three quarters of what this process can use, less the overhead
 
+      --admin-areas <URL>
+          Use admin areas from a hosted release directory URL
+
       --scratch-dir <SCRATCH_DIR>
           Directory for scratch files. Defaults to inside the Pack directory
 
