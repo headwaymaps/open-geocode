@@ -2823,10 +2823,32 @@ pub(crate) mod router_tests {
             Some("Mo-Fr 07:00-18:00; Sa off".to_string()),
         );
         for record in [
-            cafe(101, "Saffron Cafe", -79.0, stated),
+            PoiRecord {
+                wikidata: Some(5317),
+                ..cafe(101, "Saffron Cafe", -79.0, stated)
+            },
             cafe(102, "Bramble Cafe", -79.1, None),
         ] {
             writer.add(&record.into(), None).expect("write poi");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_poi_carries_its_wikidata_item_on_every_route() {
+        let (_dir, router) = features_router("poi-wikidata");
+        for (uri, item) in [
+            ("/places?q=Saffron%20Cafe", Some("Q5317")),
+            ("/places?ids=osm:node:101", Some("Q5317")),
+            ("/autocomplete?q=Saffron", Some("Q5317")),
+            ("/reverse?lon=-79.0&lat=44.0&layer=poi", Some("Q5317")),
+            ("/places?q=Bramble%20Cafe", None),
+        ] {
+            let answer = get_ok(&router, uri).await;
+            let properties = &answer["features"][0]["properties"];
+            let found = properties
+                .get("wikidata")
+                .map(|item| item.as_str().expect("item"));
+            assert_eq!(found, item, "{uri}");
         }
     }
 

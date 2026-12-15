@@ -218,6 +218,15 @@ pub struct Common {
     /// Zanoli" is an Esso. Present only on places.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub brand: Option<Brand>,
+    /// The Wikidata item its source links an area or a POI to, such as
+    /// `Q5317`. A place's `brand` has the chain's own item. Absent on a
+    /// result that is linked to none, and on every other layer.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "crate::record::serialize_item"
+    )]
+    #[schema(value_type = Option<String>, example = "Q5317")]
+    pub wikidata: Option<u32>,
     /// How to reach a place: its phone number, website and email, each as
     /// its source writes it. og rewrites none and does not check that one
     /// still answers. Present only on POIs that state at least one.
@@ -1641,6 +1650,7 @@ fn common(
         category: summary.category,
         road_class: summary.road_class,
         brand: summary.brand,
+        wikidata: contexts.pack.records().wikidata(record_id)?,
         contact: summary.contact,
         opening_hours: summary.opening_hours,
         bbox: if tiger_estimate { None } else { summary.bbox },

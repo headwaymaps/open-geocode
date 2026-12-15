@@ -297,6 +297,11 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "wikidata": {
+            "description": "The Wikidata item its source links an area or a POI to, such as\n`Q5317`. A place's `brand` has the chain's own item. Absent on a\nresult that is linked to none, and on every other layer.",
+            "example": "Q5317",
+            "type": "string"
           }
         },
         "required": [
