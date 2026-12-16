@@ -1,4 +1,5 @@
 use std::{
+    ops::Deref,
     path::Path,
     sync::{
         Arc,
@@ -23,6 +24,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     api::{self, ForwardCollection, ReverseCollection},
     categories,
+    geocoder::Geocoder,
     http::{
         admission::{Class, Lookups},
         batch::{self, Lookup},
@@ -39,7 +41,7 @@ use crate::{
     pack::Reader,
     record::Layer,
     resources::Resources,
-    reverse::{GeocodeOptions, PackReverseGeocoder},
+    reverse::GeocodeOptions,
     search::{
         AddressGeocodeOptions, BIAS_RADIUS_M, BoundingBox, DEFAULT_SEARCH_LIMIT,
         TextAutocompleteOptions, TextSearchHit, TextSearchOptions, TextSearcher, TypedPlaces,
@@ -52,11 +54,7 @@ use crate::{
 
 #[derive(Clone)]
 pub(crate) struct AppState {
-    pack: Arc<Reader>,
-    searcher: Arc<TextSearcher>,
-    places: Arc<TextSearcher>,
-    catalogue: Option<Arc<Catalogue>>,
-    reverse_geocoder: Arc<PackReverseGeocoder>,
+    geocoder: Arc<Geocoder>,
     ready: Arc<AtomicBool>,
     stopping: CancellationToken,
     error_log: ErrorLog,
@@ -69,51 +67,20 @@ pub(crate) struct AppState {
     spec: Arc<str>,
     hook_hosts: Arc<[String]>,
     public_url: Option<Arc<str>>,
-    callers: Arc<CallerCache>,
 }
 
-const CALLER_CACHE_ENTRIES: usize = 4_096;
+impl Deref for AppState {
+    type Target = Geocoder;
 
-#[derive(Default)]
-struct CallerCache(
-    std::sync::Mutex<std::collections::HashMap<(u64, u64), Arc<crate::search::Caller>>>,
-);
-
-impl CallerCache {
-    fn at(&self, state: &AppState, lon: f64, lat: f64) -> Result<Arc<crate::search::Caller>> {
-        let key = (lon.to_bits(), lat.to_bits());
-        if let Some(caller) = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(&key)
-        {
-            return Ok(Arc::clone(caller));
-        }
-        let caller = Arc::new(caller_at(state, lon, lat)?);
-        let mut cache = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if cache.len() >= CALLER_CACHE_ENTRIES {
-            cache.clear();
-        }
-        cache.insert(key, Arc::clone(&caller));
-        Ok(caller)
+    fn deref(&self) -> &Geocoder {
+        &self.geocoder
     }
 }
 
 impl AppState {
     pub(crate) fn open(path: &Path, jobs: &Path, limits: Limits) -> Result<Self> {
-        let pack = Arc::new(Reader::open(path)?);
         let resources = Resources::probe();
-        pack.container()
-            .advise_random_reads(resources.available_memory_bytes);
-        crate::categories::load();
-        crate::parse::lattice::postcode::Table::global();
-        let searcher = TextSearcher::from_pack(Arc::clone(&pack))?;
-        let reverse_geocoder = PackReverseGeocoder::from_pack(Arc::clone(&pack))?;
-        let catalogue = Catalogue::open(pack.container())?;
+        let geocoder = Geocoder::open_with(path, &resources)?;
         let batch_pool = ThreadPoolBuilder::new()
             .num_threads(resources.usable_cpus)
             .thread_name(|index| format!("batch-{index}"))
@@ -126,11 +93,7 @@ impl AppState {
             limits.lookup_timeout(),
         )?;
         Ok(Self {
-            pack,
-            places: Arc::new(searcher.places()),
-            catalogue,
-            searcher: Arc::new(searcher),
-            reverse_geocoder: Arc::new(reverse_geocoder),
+            geocoder: Arc::new(geocoder),
             ready: Arc::new(AtomicBool::new(true)),
             stopping: CancellationToken::new(),
             error_log: ErrorLog::default(),
@@ -143,7 +106,6 @@ impl AppState {
             limits,
             hook_hosts: Arc::from([]),
             public_url: None,
-            callers: Arc::default(),
         })
     }
 
@@ -347,7 +309,7 @@ fn parse_lang(lang: &Param) -> Result<api::Languages, Problem> {
 #[derive(Debug, Clone)]
 pub(crate) struct Named<R> {
     pub(crate) request: R,
-    languages: api::Languages,
+    pub(crate) languages: api::Languages,
 }
 
 pub(crate) fn native_router(state: &AppState) -> Router<AppState> {
@@ -659,7 +621,7 @@ fn places_place(request: &PlacesRequest) -> String {
     }
 }
 
-fn places_answer(state: &AppState, request: PlacesRequest) -> Result<ForwardCollection> {
+fn places_answer(state: &Geocoder, request: PlacesRequest) -> Result<ForwardCollection> {
     let (catalogue, ids) = match request {
         PlacesRequest::Text(options) => {
             let mut named = Vec::new();
@@ -780,7 +742,7 @@ fn no_ids() -> Problem {
         .with_invalid_params(vec![InvalidParam::new("ids", "empty")])
 }
 
-fn place_ids(ids: &str, max: usize) -> Result<Vec<RecordId<'static>>, Problem> {
+pub(crate) fn place_ids(ids: &str, max: usize) -> Result<Vec<RecordId<'static>>, Problem> {
     let ids = ids
         .split(',')
         .map(str::trim)
@@ -969,7 +931,7 @@ fn autocomplete_request(params: &AutocompleteParams) -> Result<AutocompleteReque
     })
 }
 
-fn autocomplete_answer(state: &AppState, named: AutocompleteRequest) -> Result<ForwardCollection> {
+fn autocomplete_answer(state: &Geocoder, named: AutocompleteRequest) -> Result<ForwardCollection> {
     let (mut options, layer) = named.request;
     let focus = options.focus;
     let languages = named.languages;
@@ -1170,7 +1132,7 @@ fn places_before_their_access_points(mut hits: Vec<TextSearchHit>) -> Vec<TextSe
         .collect()
 }
 
-fn caller_at(state: &AppState, lon: f64, lat: f64) -> Result<crate::search::Caller> {
+pub(crate) fn caller_at(state: &Geocoder, lon: f64, lat: f64) -> Result<crate::search::Caller> {
     let mut caller = crate::search::Caller::default();
     for layer in [None, Some(Layer::Neighbourhood), Some(Layer::Locality)] {
         let Some(found) = state
@@ -1267,7 +1229,7 @@ fn long_enough_for_a_kind(query: &str) -> bool {
 }
 
 fn kind_said_here(
-    state: &AppState,
+    state: &Geocoder,
     query: &str,
     languages: &api::Languages,
     caller: &crate::search::Caller,
@@ -1288,7 +1250,7 @@ fn kind_said_here(
 }
 
 fn nearest_of_category(
-    state: &AppState,
+    state: &Geocoder,
     options: &TextAutocompleteOptions,
     limit: usize,
     named: Vec<TextSearchHit>,
@@ -1400,7 +1362,7 @@ fn nearest_of_category(
 }
 
 fn prefer_poi_names(
-    state: &AppState,
+    state: &Geocoder,
     options: &TextAutocompleteOptions,
     limit: usize,
     mut hits: Vec<TextSearchHit>,
@@ -1458,7 +1420,7 @@ fn prefer_poi_names(
 }
 
 fn pois_of_categories(
-    state: &AppState,
+    state: &Geocoder,
     categories: &[&str],
     focus: Option<([f64; 2], f64)>,
     limit: usize,
@@ -1497,7 +1459,7 @@ fn pois_of_categories(
 }
 
 fn place_named(
-    state: &AppState,
+    state: &Geocoder,
     options: &TextAutocompleteOptions,
     words: &str,
     towns_only: bool,
@@ -1801,7 +1763,7 @@ fn geocode_place(request: &GeocodeRequest) -> [String; 3] {
     }
 }
 
-fn geocode_answer(state: &AppState, request: GeocodeRequest) -> Result<ForwardCollection> {
+fn geocode_answer(state: &Geocoder, request: GeocodeRequest) -> Result<ForwardCollection> {
     let (query, hits, focus) = match request {
         GeocodeRequest::Text(options) => {
             let hits = state.searcher.search(&options)?;
@@ -1977,8 +1939,27 @@ fn reverse_request(_: &AppState, params: ReverseParams) -> Result<ReverseRequest
         accuracy_m,
         lang: _,
     } = params;
+    let options = GeocodeOptions {
+        lon,
+        lat,
+        layer: parse_layer(&layer)?,
+        radius_m: radius.unwrap_or(crate::reverse::DEFAULT_RADIUS_M),
+    };
+    reverse_bounded(options, accuracy_m, limit)
+}
+
+pub(crate) fn reverse_bounded(
+    options: GeocodeOptions,
+    accuracy_m: Option<f64>,
+    limit: usize,
+) -> Result<ReverseRequest, Problem> {
+    let GeocodeOptions {
+        lon,
+        lat,
+        layer,
+        radius_m,
+    } = options;
     bounds::validate_coords(lon, lat)?;
-    let radius_m = radius.unwrap_or(crate::reverse::DEFAULT_RADIUS_M);
     if !(radius_m > 0.0 && radius_m <= crate::reverse::MAX_RADIUS_M) {
         let reason = format!(
             "must be a number of metres above 0 and at most {}",
@@ -1993,7 +1974,6 @@ fn reverse_request(_: &AppState, params: ReverseParams) -> Result<ReverseRequest
         return Err(Problem::malformed_parameter(format!("accuracy_m {reason}"))
             .with_invalid_params(vec![InvalidParam::new("accuracy_m", reason)]));
     }
-    let layer = parse_layer(&layer)?;
     let limit = limit.max(1);
     bounds::validate_search_limit(limit)?;
     if limit > 1 && layer.is_none() {
@@ -2002,12 +1982,7 @@ fn reverse_request(_: &AppState, params: ReverseParams) -> Result<ReverseRequest
             .with_invalid_params(vec![InvalidParam::new("limit", reason)]));
     }
     Ok(ReverseRequest {
-        options: GeocodeOptions {
-            lon,
-            lat,
-            layer,
-            radius_m,
-        },
+        options,
         accuracy_m,
         limit,
     })
@@ -2020,7 +1995,7 @@ fn reverse_place(options: &GeocodeOptions) -> u64 {
     )
 }
 
-fn reverse_answer(state: &AppState, request: ReverseRequest) -> Result<ReverseCollection> {
+fn reverse_answer(state: &Geocoder, request: ReverseRequest) -> Result<ReverseCollection> {
     let ReverseRequest {
         options,
         accuracy_m,
@@ -2061,7 +2036,7 @@ pub(crate) async fn reverse_addresses_where(
 }
 
 fn nearest_collection(
-    state: &AppState,
+    state: &Geocoder,
     options: GeocodeOptions,
     nearest: &[crate::reverse::GeocodeResponse],
 ) -> Result<ReverseCollection> {
@@ -2263,6 +2238,59 @@ pub(crate) mod router_tests {
                 .expect("write address");
         }
         writer.finish().expect("finish");
+    }
+
+    #[tokio::test]
+    async fn the_library_answers_as_the_routes_do() {
+        let (_jobs, router) = king_router("library-answers");
+        let geocoder = Geocoder::open(&*KING).expect("open the pack");
+        let text = |query: &str| TextSearchOptions {
+            focus: Some([-79.38, 43.65]),
+            ..TextSearchOptions::new(query, 0)
+        };
+        let json = |collection: Result<ForwardCollection>| {
+            serde_json::to_value(collection.expect("answers")).expect("is JSON")
+        };
+        let suggested = json(geocoder.autocomplete(text("10 king")));
+        assert!(suggested["features"][0].is_object());
+        let id = suggested["features"][0]["properties"]["id"]
+            .as_str()
+            .expect("has an id")
+            .to_string();
+        let reversed = geocoder
+            .reverse(GeocodeOptions::at(-79.38, 43.65), 1)
+            .expect("answers");
+        let focus = "focus=-79.38,43.65";
+        for (uri, answer) in [
+            (format!("/autocomplete?q=10%20king&{focus}"), suggested),
+            (
+                format!("/geocode?q=10%20king%20street&{focus}"),
+                json(geocoder.geocode(text("10 king street"))),
+            ),
+            (
+                format!("/places?q=king&{focus}"),
+                json(geocoder.places(text("king"))),
+            ),
+            (
+                format!("/places?ids={id}"),
+                json(geocoder.places_by_id(std::slice::from_ref(&id))),
+            ),
+            (
+                "/reverse?lon=-79.38&lat=43.65".to_string(),
+                serde_json::to_value(reversed).expect("is JSON"),
+            ),
+        ] {
+            assert_eq!(get_ok(&router, &uri).await, answer, "{uri}");
+        }
+        for rejected in [
+            geocoder.geocode(text(" ")),
+            geocoder.geocode(TextSearchOptions {
+                focus: Some([0.0, 91.0]),
+                ..text("king")
+            }),
+        ] {
+            assert!(rejected.is_err_and(|error| error.is_caller_error()));
+        }
     }
 
     pub(crate) fn state_for(pack_dir: &Path, ready: bool) -> AppState {
@@ -6296,7 +6324,7 @@ pub(crate) mod router_tests {
         q: String,
     }
 
-    fn panic_on_boom(state: &AppState, query: String) -> Result<ForwardCollection> {
+    fn panic_on_boom(state: &Geocoder, query: String) -> Result<ForwardCollection> {
         assert_ne!(query, "boom", "label {} out of range", 7);
         api::forward_collection(&state.pack, query, Vec::new())
     }
@@ -6515,7 +6543,7 @@ pub(crate) mod router_tests {
         assert_eq!(reply.status, StatusCode::OK);
     }
 
-    fn slow_when_asked(state: &AppState, query: String) -> Result<ForwardCollection> {
+    fn slow_when_asked(state: &Geocoder, query: String) -> Result<ForwardCollection> {
         if query == "slow" {
             std::thread::sleep(Duration::from_millis(20));
             stop::check()?;

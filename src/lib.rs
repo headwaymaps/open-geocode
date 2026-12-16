@@ -22,6 +22,8 @@ pub mod error;
 #[doc(hidden)]
 pub mod extsort;
 mod feature_properties;
+#[doc(hidden)]
+pub mod geocoder;
 mod http;
 #[doc(hidden)]
 pub mod licences;

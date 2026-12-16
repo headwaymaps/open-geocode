@@ -23,6 +23,7 @@ use tokio::task;
 
 use crate::{
     batch::map_in_order,
+    geocoder::Geocoder,
     http::server::AppState,
     http::{
         bounds::MAX_BATCH_ID_CHARS,
@@ -43,7 +44,7 @@ pub(crate) struct Lookup<P, Q, A, K> {
     pub(crate) route: &'static str,
     pub(crate) prepare: fn(&AppState, P) -> Result<Q, Problem>,
     pub(crate) place: fn(&Q) -> K,
-    pub(crate) answer: fn(&AppState, Q) -> crate::Result<A>,
+    pub(crate) answer: fn(&Geocoder, Q) -> crate::Result<A>,
 }
 
 impl<P, Q, A, K> Clone for Lookup<P, Q, A, K> {

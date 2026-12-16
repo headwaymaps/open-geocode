@@ -215,7 +215,7 @@ pub struct TextSearchOptions {
 }
 
 impl TextSearchOptions {
-    pub(crate) fn new(query: impl Into<String>, limit: usize) -> Self {
+    pub fn new(query: impl Into<String>, limit: usize) -> Self {
         Self {
             query: query.into(),
             limit,
